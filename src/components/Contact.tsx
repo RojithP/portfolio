@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from 'react';
 import { Check, Copy, Mail, Send } from 'lucide-react';
 import { motion, useInView } from 'motion/react';
 import { profile } from '../data/portfolioData';
+import { getSupabaseClient } from '../lib/supabase';
 
 interface ContactFormState {
   name: string;
@@ -18,7 +19,10 @@ export default function Contact() {
     email: '',
     message: '',
   });
-  const [submitted, setSubmitted] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null,
+  );
 
   const handleCopyEmail = async () => {
     try {
@@ -30,14 +34,45 @@ export default function Contact() {
     }
   };
 
-  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!formState.name.trim() || !formState.email.trim() || !formState.message.trim()) {
       return;
     }
-    setSubmitted(true);
-    setFormState({ name: '', email: '', message: '' });
-    setTimeout(() => setSubmitted(false), 4500);
+    setIsSubmitting(true);
+    setFeedback(null);
+
+    try {
+      const supabase = await getSupabaseClient();
+      if (!supabase) {
+        setFeedback({
+          kind: 'error',
+          text: 'The contact form is not configured yet. Please email me directly.',
+        });
+        return;
+      }
+
+      const { error } = await supabase.from('contact_messages').insert({
+        name: formState.name.trim(),
+        email: formState.email.trim(),
+        message: formState.message.trim(),
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      setFeedback({ kind: 'success', text: 'Thanks for reaching out! Your message was sent.' });
+      setFormState({ name: '', email: '', message: '' });
+    } catch (error) {
+      console.error('Contact form submission failed:', error);
+      setFeedback({
+        kind: 'error',
+        text: 'Your message could not be sent. Please try again or email me directly.',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -95,6 +130,8 @@ export default function Contact() {
                 className="w-full rounded-[10px] border border-slate-900/20 bg-slate-50 px-3.5 py-[11px] text-slate-900 placeholder:text-slate-400 transition outline-none focus:border-indigo-600 focus:ring-3 focus:ring-indigo-600/15 dark:border-white/16 dark:bg-[#0b0d14] dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:border-indigo-400 dark:focus:ring-indigo-500/20"
                 value={formState.name}
                 onChange={(e) => setFormState({ ...formState, name: e.target.value })}
+                maxLength={120}
+                disabled={isSubmitting}
                 required
               />
             </div>
@@ -110,6 +147,8 @@ export default function Contact() {
                 className="w-full rounded-[10px] border border-slate-900/20 bg-slate-50 px-3.5 py-[11px] text-slate-900 placeholder:text-slate-400 transition outline-none focus:border-indigo-600 focus:ring-3 focus:ring-indigo-600/15 dark:border-white/16 dark:bg-[#0b0d14] dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:border-indigo-400 dark:focus:ring-indigo-500/20"
                 value={formState.email}
                 onChange={(e) => setFormState({ ...formState, email: e.target.value })}
+                maxLength={254}
+                disabled={isSubmitting}
                 required
               />
             </div>
@@ -125,21 +164,27 @@ export default function Contact() {
                 className="w-full rounded-[10px] border border-slate-900/20 bg-slate-50 px-3.5 py-[11px] text-slate-900 placeholder:text-slate-400 transition outline-none focus:border-indigo-600 focus:ring-3 focus:ring-indigo-600/15 dark:border-white/16 dark:bg-[#0b0d14] dark:text-gray-100 dark:placeholder:text-gray-500 dark:focus:border-indigo-400 dark:focus:ring-indigo-500/20"
                 value={formState.message}
                 onChange={(e) => setFormState({ ...formState, message: e.target.value })}
+                maxLength={4000}
+                disabled={isSubmitting}
                 required
               />
             </div>
 
-            <button type="submit" className="btn-3d-primary w-full">
+            <button type="submit" className="btn-3d-primary w-full" disabled={isSubmitting}>
               <Send size={16} />
-              Send Message
+              {isSubmitting ? 'Sending...' : 'Send Message'}
             </button>
 
-            {submitted && (
+            {feedback && (
               <p
-                className="m-0 rounded-[10px] border border-emerald-500/35 bg-emerald-500/15 px-3 py-2.5 text-[0.88rem] text-emerald-600 dark:text-emerald-400"
-                role="status"
+                className={`m-0 rounded-[10px] border px-3 py-2.5 text-[0.88rem] ${
+                  feedback.kind === 'success'
+                    ? 'border-emerald-500/35 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                    : 'border-red-500/35 bg-red-500/10 text-red-600 dark:text-red-400'
+                }`}
+                role={feedback.kind === 'success' ? 'status' : 'alert'}
               >
-                Thanks for reaching out! This sample form captured your message locally.
+                {feedback.text}
               </p>
             )}
           </motion.form>
